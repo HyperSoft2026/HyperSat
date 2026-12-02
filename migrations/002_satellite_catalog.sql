@@ -37,6 +37,16 @@ CREATE TABLE IF NOT EXISTS channels (
   UNIQUE (frequency_id, name)
 );
 
+CREATE TABLE IF NOT EXISTS audit_events (
+  id BIGSERIAL PRIMARY KEY,
+  action VARCHAR(20) NOT NULL CHECK (action IN ('create', 'update', 'delete')),
+  resource VARCHAR(40) NOT NULL,
+  record_id BIGINT NOT NULL,
+  actor VARCHAR(80) NOT NULL DEFAULT 'admin-token',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 CREATE INDEX IF NOT EXISTS idx_frequencies_satellite_id ON frequencies(satellite_id);
 CREATE INDEX IF NOT EXISTS idx_channels_frequency_id ON channels(frequency_id);
 CREATE INDEX IF NOT EXISTS idx_channels_status ON channels(status);
+CREATE INDEX IF NOT EXISTS idx_audit_events_created_at ON audit_events(created_at DESC);
