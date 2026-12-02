@@ -2,6 +2,10 @@ const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
 const { pool, initializeDatabase } = require("./db");
+const { requireAdmin } = require("./middleware/auth");
+const satellitesRouter = require("./routes/satellites");
+const frequenciesRouter = require("./routes/frequencies");
+const channelsRouter = require("./routes/channels");
 
 const app = express();
 const port = Number.parseInt(process.env.PORT || "8080", 10);
@@ -48,13 +52,41 @@ app.get("/api/v1/status", async (_req, res) => {
   }
 });
 
+app.use("/api/v1/admin", requireAdmin);
+app.use("/api/v1/admin/satellites", satellitesRouter);
+app.use("/api/v1/admin/frequencies", frequenciesRouter);
+app.use("/api/v1/admin/channels", channelsRouter);
+
+app.get("/api/v1/admin/audit", async (req, res) => {
+  const limit = Number.parseInt(req.query.limit || "50", 10);
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+    return res.status(400).json({ error: "INVALID_LIMIT", message: "limit must be 1..100." });
+  }
+  try {
+    const result = await pool.query(
+      "SELECT id, action, resource, record_id, actor, created_at FROM audit_events ORDER BY id DESC LIMIT $1",
+      [limit]
+    );
+    return res.json({ data: result.rows });
+  } catch (error) {
+    console.error("[audit] Read failed:", error.message);
+    return res.status(500).json({ error: "DATABASE_ERROR" });
+  }
+});
+
 app.use((req, res) => {
   res.status(404).json({ error: "NOT_FOUND", path: req.path });
 });
 
 app.use((error, _req, res, _next) => {
   console.error("[http] Request error:", error.message);
-  res.status(500).json({ error: "INTERNAL_SERVER_ERROR" });
+  if (error.type === "entity.parse.failed") {
+    return res.status(400).json({ error: "INVALID_JSON" });
+  }
+  if (error.type === "entity.too.large") {
+    return res.status(413).json({ error: "PAYLOAD_TOO_LARGE" });
+  }
+  return res.status(500).json({ error: "INTERNAL_SERVER_ERROR" });
 });
 
 let server;
