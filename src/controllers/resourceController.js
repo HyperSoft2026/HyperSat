@@ -4,6 +4,17 @@ const { validateRecord } = require("../services/validation");
 function createResourceController({ resource, table, columns, searchColumns, filterColumns = [] }) {
   const selectColumns = columns.join(", ");
 
+  async function audit(action, id) {
+    try {
+      await pool.query(
+        "INSERT INTO audit_events (action, resource, record_id) VALUES ($1, $2, $3)",
+        [action, resource, id]
+      );
+    } catch (error) {
+      console.error("[audit] Failed to record catalog operation:", error.message);
+    }
+  }
+
   async function list(req, res) {
     const page = Number.parseInt(req.query.page || "1", 10);
     const limit = Number.parseInt(req.query.limit || "25", 10);
@@ -67,6 +78,7 @@ function createResourceController({ resource, table, columns, searchColumns, fil
         `INSERT INTO ${table} (${fields.join(", ")}) VALUES (${placeholders.join(", ")}) RETURNING ${selectColumns}`,
         values
       );
+      await audit("create", result.rows[0].id);
       return res.status(201).json({ data: result.rows[0] });
     } catch (error) {
       return handleDatabaseError(error, res, resource);
@@ -89,6 +101,7 @@ function createResourceController({ resource, table, columns, searchColumns, fil
         values
       );
       if (!result.rowCount) return res.status(404).json({ error: "NOT_FOUND" });
+      await audit("update", id);
       return res.json({ data: result.rows[0] });
     } catch (error) {
       return handleDatabaseError(error, res, resource);
@@ -101,6 +114,7 @@ function createResourceController({ resource, table, columns, searchColumns, fil
     try {
       const result = await pool.query(`DELETE FROM ${table} WHERE id = $1 RETURNING id`, [id]);
       if (!result.rowCount) return res.status(404).json({ error: "NOT_FOUND" });
+      await audit("delete", id);
       return res.status(200).json({ deleted: true, id });
     } catch (error) {
       return handleDatabaseError(error, res, resource);
